@@ -5,6 +5,7 @@
 package frc.robot;
 
 import com.ctre.phoenix6.hardware.TalonFX;
+
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.net.PortForwarder;
 import edu.wpi.first.wpilibj.DigitalInput;
@@ -13,6 +14,9 @@ import edu.wpi.first.wpilibj.XboxController;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import edu.wpi.first.wpilibj.Preferences;
+import frc.robot.LimelightHelpers;
+
 
 /**
  * The methods in this class are called automatically corresponding to each mode, as described in
@@ -34,6 +38,50 @@ public class Robot extends TimedRobot {
   private XboxController m_controller;
   private boolean canMove = true;
 
+
+  private static final String kLimelight = "limelight";
+  private static final String kKeyPref = "areaK";
+
+  private double m_k = Preferences.getDouble(kKeyPref, 10.0); // default guess
+  private double m_kSum = 0;
+  private int m_kCount = 0;
+
+
+  /** Distance in meters from target area, or -1 if there is no target. */
+  public double getDistance() {
+    if (!LimelightHelpers.getTV(kLimelight)) {
+      return -1;
+    }
+    double ta = LimelightHelpers.getTA(kLimelight);
+    if (ta <= 0) {
+      return -1;
+    }
+    return m_k / Math.sqrt(ta);
+  }
+
+  /**
+   * Takes one calibration sample with the target at a known distance.
+   * Call it several times at different distances; k is the running average.
+   */
+  public void calibrateK(double knownDistanceMeters) {
+    if (!LimelightHelpers.getTV(kLimelight)) {
+      return;
+    }
+    double ta = LimelightHelpers.getTA(kLimelight);
+    if (ta <= 0) {
+      return;
+    }
+    m_kSum += knownDistanceMeters * Math.sqrt(ta);
+    m_kCount++;
+    m_k = m_kSum / m_kCount;
+    Preferences.setDouble(kKeyPref, m_k);
+  }
+
+  public void resetCalibration() {
+    m_kSum = 0;
+    m_kCount = 0;
+  }
+
   public Robot() {
     // Instantiate our RobotContainer.  This will perform all our button bindings, and put our
     // autonomous chooser on the dashboard.
@@ -42,6 +90,7 @@ public class Robot extends TimedRobot {
     m_motor = new TalonFX(1, "rio");
     m_controller = new XboxController(0);
     canMove = true;
+    SmartDashboard.putNumber("Known Distance (m)", 1.0);
 
     for (int port = 5800; port <= 5809; port++) {
       PortForwarder.add(port, "169.254.241.45", port);
@@ -65,6 +114,19 @@ public class Robot extends TimedRobot {
     SmartDashboard.putBoolean("Limit Switch", !m_limitSwitch.get());
     SmartDashboard.putNumber("Motor Output", m_motor.getVelocity().getValueAsDouble());
     SmartDashboard.putBoolean("can move", canMove);
+    
+    if (m_controller.getAButtonPressed()) {
+      calibrateK(SmartDashboard.getNumber("Known Distance (m)", 1.0));
+    }
+    if (m_controller.getBButtonPressed()) {
+      resetCalibration();
+    }
+
+    SmartDashboard.putNumber("Target Distance (m)", getDistance());
+    SmartDashboard.putNumber("Area K", m_k);
+    SmartDashboard.putNumber("Calibration Samples", m_kCount);
+    SmartDashboard.putNumber("Target Area", LimelightHelpers.getTA(kLimelight));
+
 
     if (m_controller.getXButtonPressed()) {
       canMove = !canMove;
@@ -73,7 +135,7 @@ public class Robot extends TimedRobot {
     if (!canMove) {
       m_motor.set(0);
     } else {
-      m_motor.set(m_controller.getRightY() / 4);
+      m_motor.set(MathUtil.applyDeadband(m_controller.getRightY(), 0.1) / 4);
     }
 
     

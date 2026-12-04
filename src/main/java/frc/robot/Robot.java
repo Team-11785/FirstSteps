@@ -111,7 +111,6 @@ public class Robot extends TimedRobot {
     // and running subsystem periodic() methods.  This must be called from the robot's periodic
     // block in order for anything in the Command-based framework to work.
     CommandScheduler.getInstance().run();
-    SmartDashboard.putBoolean("Limit Switch", !m_limitSwitch.get());
     SmartDashboard.putNumber("Motor Output", m_motor.getVelocity().getValueAsDouble());
     SmartDashboard.putBoolean("can move", canMove);
     
